@@ -1,10 +1,18 @@
 part of 'settings_bloc.dart';
 
-@freezed
-sealed class SettingsEvent with _$SettingsEvent {
-  const factory SettingsEvent.getData() = _SettingsEventGetData;
+/// События [SettingsBloc]
+sealed class SettingsEvent {
+  const SettingsEvent();
+}
 
-  const factory SettingsEvent.setTheme({
-    required AppThemeType themeType,
-  }) = _SettingsEventSetTheme;
+/// Scope создан — дочитать информацию о приложении и устройстве
+final class SettingsStarted extends SettingsEvent {
+  const SettingsStarted();
+}
+
+/// Пользователь выбрал тему
+final class SettingsThemeSelected extends SettingsEvent {
+  const SettingsThemeSelected(this.themeType);
+
+  final AppThemeType themeType;
 }

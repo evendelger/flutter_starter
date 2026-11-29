@@ -1,34 +1,31 @@
 import 'package:auto_route/auto_route.dart';
-
 import 'package:flutter_starter/src/app/router/router.dart';
-import 'package:flutter_starter/src/feature/auth/presentation/bloc/auth_bloc.dart';
 
 /// {@template auth_guard}
 /// Гард, требующий авторизации.
 ///
-/// В шаблоне не подключён — авторизация необязательна. Чтобы закрыть
-/// ветку роутов логином, добавьте гард в соответствующий `AutoRoute`:
+/// Зависит не от типа bloc, а от функции статуса — её даёт `AuthScope`:
 ///
 /// ```dart
-/// AutoRoute(
-///   path: '/',
-///   page: AppWrapperRoute.page,
-///   guards: [AuthGuard(authBloc)],
-/// )
+/// AuthGuard(isAuthenticated: () => AuthScope.isAuthenticatedOf(context))
 /// ```
+///
+/// В шаблоне не подключён — авторизация необязательна. Как закрыть ветку
+/// роутов логином — см. `AppRoutes.root`.
 /// {@endtemplate}
 class AuthGuard extends AutoRouteGuard {
   /// {@macro auth_guard}
-  const AuthGuard(this.authBloc);
+  const AuthGuard({required this.isAuthenticated});
 
-  final AuthBloc authBloc;
+  /// Текущий статус сессии; читается на каждой навигации
+  final bool Function() isAuthenticated;
 
   @override
   Future<void> onNavigation(
     NavigationResolver resolver,
     StackRouter router,
   ) async {
-    if (authBloc.state.isAuthenticated) {
+    if (isAuthenticated()) {
       resolver.next();
     } else {
       resolver.redirectUntil(const LoginRoute());

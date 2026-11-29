@@ -7,6 +7,11 @@ import 'package:flutter_starter/src/feature/auth/presentation/router/auth_routes
   replaceInRouteName: 'Screen|Page|Shell|Sheet,Route',
 )
 class AppRouter extends RootStackRouter {
+  AppRouter({required this.isAuthenticated});
+
+  /// Статус сессии для `AuthGuard`
+  final bool Function() isAuthenticated;
+
   @override
   RouteType get defaultRouteType => const RouteType.cupertino();
 
@@ -14,6 +19,6 @@ class AppRouter extends RootStackRouter {
   List<AutoRoute> get routes => [
     ...AuthRoutes.routes,
 
-    const AppRoutes().root,
+    AppRoutes(isAuthenticated: isAuthenticated).root,
   ];
 }

@@ -50,7 +50,8 @@ Code будет сопротивляться ровно той работе, р�
 - Правила слоёв — их проверяет `test/architecture_test.dart`. Если проекту
   нужна новая папка слоя или узел `app/`, правка вносится в константы теста
   и в раздел Layer layout вместе, а не обходится
-- Разделы Conventions и Linting
+- Разделы Conventions и Linting; `docs/CONVENTIONS.md` переносится как есть,
+  его правила проверяет `test/conventions_test.dart`
 
 ### Дописать под проект
 
@@ -107,7 +108,7 @@ Code будет сопротивляться ровно той работе, р�
 
 1. Повесить `AuthGuard` на нужную ветку роутов — закомментированный пример в
    `AppRoutes.root`
-2. Раскомментировать редирект в `AppListeners`
+2. Раскомментировать редирект в `AuthListener` (`auth_scope.dart`)
 3. Реализовать вход в `AuthRepository` (помечено `TODO(template)`) и форму в
    `LoginScreen`
 

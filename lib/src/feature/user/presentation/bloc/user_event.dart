@@ -1,13 +1,19 @@
 part of 'user_bloc.dart';
 
-@freezed
-sealed class UserEvent with _$UserEvent {
-  const factory UserEvent.getUserData() = _GetUserData;
+/// События [UserBloc]
+sealed class UserEvent {
+  const UserEvent();
+}
 
-  // const factory UserEvent.updateUser({
-  //   required UpdateUserRequest request,
-  // }) = _UpdateUser;
+/// Запрошено обновление профиля с сервера: старт scope, pull-to-refresh.
+/// Для гостя ничего не делает.
+final class UserRefreshRequested extends UserEvent {
+  const UserRefreshRequested();
+}
 
-  const factory UserEvent.updateUserState({required UserState state}) =
-      _UpdateUserState;
+/// Внутреннее: профиль в локальной БД изменился (вход, выход, обновление)
+final class _UserChanged extends UserEvent {
+  const _UserChanged(this.user);
+
+  final User? user;
 }

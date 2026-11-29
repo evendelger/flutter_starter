@@ -12,7 +12,9 @@ started by copying the repo and running `make rename`.
    projects. Additions here are infrastructure or scaffolding; stubs are marked `TODO(template):`.
 
 How-to recipes (enabling auth or push, adding a tab, l10n) are in `README.md`; starting a real project
-from the template, delivery activation and the `develop → main` model — in `docs/NEW_PROJECT.md`.
+from the template, delivery activation and the `develop → main` model — in `docs/NEW_PROJECT.md`;
+how blocs, scopes and error localization are written (with what checks each rule) — in
+`docs/CONVENTIONS.md`.
 
 ## Commands
 
@@ -78,8 +80,8 @@ Features: `auth`, `user`, `settings`, `notification`, `home`. Dependencies go
 ### Dependency injection — scopes, not a service locator
 
 ```
-DependenciesScope → RepositoryScope → AppScope( SettingsScope → AuthScope ) → AppConfiguration
-                                                                              └ UserScope (in AppWrapperPage)
+DependenciesScope → RepositoryScope → ExceptionLocalizerScope
+  → AppScope( SettingsScope → AuthScope → UserScope ) → AppConfiguration
 ```
 
 `context.dependencies` / `.repository` / `.database` (`app/di/di.dart`) — only in
@@ -91,7 +93,7 @@ both behind `I*` interfaces. A feature scope exposes values via `BlocScope`/`Cub
 ```dart
 static const BlocScope<SomeEvent, SomeState, SomeBloc> _scope = BlocScope();
 static ScopeData<Item?> get itemOf => _scope.select((state) => state.item);
-static NullaryScopeMethod get refresh => _scope.nullary((context) => const SomeEvent.refresh());
+static NullaryScopeMethod get refresh => _scope.nullary((context) => const SomeRefreshRequested());
 // usage: SomeScope.itemOf(context, listen: true)
 ```
 
@@ -106,12 +108,23 @@ static NullaryScopeMethod get refresh => _scope.nullary((context) => const SomeE
 
 ### State management (BLoC)
 
-- Bases in `core/bloc/`: `DataBloc<T, P>` and `PaginatedDataBloc<T, P>` (+ `AppPaginatedCustomScrollView`);
-  otherwise a plain `Bloc` with freezed event/state as `part` files.
-- States: freezed sealed `idle / processing / successful / error` with getters (`isProcessing`,
-  `error`); carry data on every state so the UI doesn't flicker.
-- Explicit `bloc_concurrency` transformers. Subscriptions are stored and cancelled in `close()` —
-  never discard a `.listen(...)` result (the lint doesn't catch it). External streams: `SetStateBlocMixin`.
+Full spec with examples — `docs/CONVENTIONS.md`; `test/conventions_test.dart` checks the textual rules.
+
+- Events: `sealed class <Subject>Event` in a `part` file, **no freezed**; variants
+  `final class <Subject>…<past participle>` (`UserRefreshRequested`); stream/timer events are private
+  (`_UserChanged`). Handlers: `on<UserRefreshRequested>(_onRefreshRequested, transformer: droppable())`.
+- States: form A by default — one freezed class with `<Subject>Status` enum, data and
+  `AppException? error`; form B (sealed union) only when variants carry different data. No
+  `idle/processing/successful`, no `success → idle` pulses, never a `String` error.
+- `emit` only inside handlers: a stream becomes a private event, subscription `_<thing>Subscription`
+  cancelled in `close()`. Never discard a `.listen(...)` result (the lint doesn't catch it).
+- One-off effects (toast, redirect) — `<Name>Listener` in the scope file with `listenWhen` on a status
+  transition, wired in `AppListeners`.
+- Bases in `core/bloc/`: `DataBloc<T, P>`, `PaginatedDataBloc<T, P>` on the domain `Paginated<T>`
+  (+ `AppPaginatedCustomScrollView`), `debounce` transformer.
+- `AuthBloc` holds only the session (`isAuthenticated`), the profile lives only in `UserBloc`
+  (`IUserRepository.watchUser()`). `AuthGuard` takes `bool Function()`, not the bloc.
+- Bloc tests: `blocTest` with fakes from `test/helpers/fakes/` (reference — `user_bloc_test.dart`).
 
 ### Data layer & error handling
 
@@ -138,9 +151,12 @@ static NullaryScopeMethod get refresh => _scope.nullary((context) => const SomeE
   `apiCall` maps `DioException` to `AppException` subtypes (`NetworkException`,
   `UnauthorizedException`, …, a string `message` in the body → `fromMessage`, otherwise `fallback`)
   and logs unexpected errors. No `on DioException` in repositories.
-- Blocs put the typed exception into the error state; the UI shows it via `context.showMessage`,
-  localized by the feature's `presentation/l10n/<name>_exception_localize_x.dart` (falls back to
-  `AppExceptionLocalizedX.localized`). Never show a raw `DioException` or `toString()`.
+- Blocs put the typed exception into `state.error`; the UI shows it via `context.showError(error)`
+  (text — `context.localizeError(error)`). Core doesn't know feature exceptions: each feature has
+  `presentation/l10n/<name>_exception_localizer.dart` (`String? localizeXException(e, l10n)`),
+  registered in `_exceptionLocalizers` in `app/widget/app_root.dart`. A non-empty server
+  `ApiException.message` is shown as is — a backend contract, see `docs/CONVENTIONS.md`. Never show a
+  raw `DioException` or `toString()`.
 
 ### Database & API
 
@@ -156,8 +172,8 @@ static NullaryScopeMethod get refresh => _scope.nullary((context) => const SomeE
 
 ### Authentication — optional by design
 
-A guest is normal: `AuthScope.userOf`, `UserScope.userOf`, `UserState.user` are nullable. Never
-introduce a placeholder `User` to dodge a null check.
+A guest is normal: `AuthScope.isAuthenticatedOf` is `false`, `UserScope.userOf` / `UserState.user`
+are `null`. Never introduce a placeholder `User` to dodge a null check.
 
 ### Push notifications — opt-in
 
@@ -207,6 +223,5 @@ bundle id, scheme or domain must be handled there too; verify by renaming a copy
 
 Rules live in `analysis_options.yaml` (`very_good_analysis` + overrides) and are enforced by
 `make check` — don't document a rule no tool checks. Any analyzer issue, info included, is fatal.
-`bloc lint` comes from globally installed `bloc_tools` (as a dev dependency it conflicts with freezed
-over `analyzer`). `dart format` with `trailing_commas: preserve`. Prefer fixing over `// ignore:`;
+`bloc lint` comes from globally installed `bloc_tools`. `dart format` with `trailing_commas: preserve`. Prefer fixing over `// ignore:`;
 an unavoidable ignore is narrow, with a one-line Russian reason above it.

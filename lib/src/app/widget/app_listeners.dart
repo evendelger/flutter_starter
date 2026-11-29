@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_starter/src/feature/auth/presentation/bloc/auth_bloc.dart';
+import 'package:flutter_starter/src/feature/auth/presentation/scope/auth_scope.dart';
+import 'package:flutter_starter/src/feature/user/presentation/scope/user_scope.dart';
 
 /// {@template app_listeners}
-/// Провайдер для слушателей
+/// Слушатели глобальных scope'ов: toast-ошибки, реакция на выход.
+///
+/// Стоит под навигатором (`MainWrapperPage`), потому что эффектам нужен
+/// `Overlay` и роутер. Слушатель фичи — `XListener` из её scope-файла.
 /// {@endtemplate}
 class AppListeners extends StatelessWidget {
   /// {@macro app_listeners}
@@ -12,20 +15,7 @@ class AppListeners extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => MultiBlocListener(
-    listeners: [
-      // Реакция на выход из аккаунта.
-      // Авторизация необязательна, поэтому по умолчанию на главном экране
-      // просто остаётся «гость». Если вход обязателен — раскомментируйте
-      // редирект и подключите `AuthGuard` (см. `AppRoutes.root`).
-      BlocListener<AuthBloc, AuthState>(
-        listenWhen: (previous, current) =>
-            previous.isAuthenticated && current.isUnAuthenticated,
-        listener: (context, state) {
-          // context.router.root.replaceAll([const LoginRoute()]);
-        },
-      ),
-    ],
-    child: child,
+  Widget build(BuildContext context) => AuthListener(
+    child: UserListener(child: child),
   );
 }

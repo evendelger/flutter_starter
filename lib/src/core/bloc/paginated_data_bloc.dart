@@ -1,202 +1,126 @@
-import 'package:client_api/client_api.dart';
+import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_starter/src/core/extension/mappers/mappers.dart';
+import 'package:flutter_starter/src/core/bloc/data_status.dart';
 import 'package:flutter_starter/src/core/model/model.dart';
+import 'package:flutter_starter/src/core/utils/logger.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'paginated_data_bloc.freezed.dart';
+part 'paginated_data_event.dart';
+part 'paginated_data_state.dart';
 
+/// Загрузчик страницы: репозиторий, который бросает только [AppException].
+/// Страницы нумеруются с 1.
+typedef PageLoader<T, P> = Future<Paginated<T>> Function(int page, P? param);
+
+/// {@template paginated_data_bloc}
+/// Bloc постраничного списка; виджет — `AppPaginatedCustomScrollView`.
+///
+/// - [PaginatedDataRequested] — первая страница (старт, pull-to-refresh,
+///   новый фильтр): перезапускает загрузку (`restartable`), элементы до
+///   ответа остаются на экране;
+/// - [PaginatedDataNextPageRequested] — следующая: повторные события во время
+///   загрузки отбрасываются (`droppable`), страница, запрошенная до
+///   перезагрузки списка, не дописывается к новому списку.
+/// {@endtemplate}
 class PaginatedDataBloc<T, P>
     extends Bloc<PaginatedDataEvent<T, P>, PaginatedDataState<T, P>> {
-  PaginatedDataBloc({required this.load})
-    : super(
-        const PaginatedDataState.idle(
-          data: [],
-          hasReachedMax: false,
-          page: 0,
-        ),
-      ) {
-    on<_LoadFirstPage<T, P>>(_onLoadFirstPage);
-    on<_LoadNextPage<T, P>>(_onLoadNextPage);
-    on<_UpdateList<T, P>>(_onUpdateList);
+  /// {@macro paginated_data_bloc}
+  PaginatedDataBloc({required this._load}) : super(PaginatedDataState<T, P>()) {
+    on<PaginatedDataRequested<T, P>>(
+      _onRequested,
+      transformer: restartable(),
+    );
+    on<PaginatedDataNextPageRequested<T, P>>(
+      _onNextPageRequested,
+      transformer: droppable(),
+    );
+    on<PaginatedDataItemsUpdated<T, P>>(_onItemsUpdated);
   }
 
-  final Future<ApiResponse<List<T>>> Function({required int page, P? param})
-  load;
+  static const int _firstPage = 1;
 
-  Future<void> _onLoadFirstPage(
-    _LoadFirstPage<T, P> event,
+  final PageLoader<T, P> _load;
+
+  /// Номер выдачи: растёт с каждым запросом первой страницы
+  int _generation = 0;
+
+  Future<void> _onRequested(
+    PaginatedDataRequested<T, P> event,
     Emitter<PaginatedDataState<T, P>> emit,
   ) async {
-    // Если уже грузим и это не force, то игнорируем
-    if (state.isProcessing && !event.force) return;
-
+    _generation++;
     emit(
-      PaginatedDataState.processing(
-        data: event.force ? [] : state.data,
-        hasReachedMax: false,
-        page: 0,
-        param: event.param, // Сохраняем новые параметры (фильтры)
+      state.copyWith(
+        status: DataStatus.loading,
+        param: event.param,
+        error: null,
       ),
     );
 
     try {
-      const initialPage = 1;
-      final response = await load(page: initialPage, param: event.param);
-
-      final newData = response.data ?? [];
-      final meta = response.meta?.toDomain();
-
+      final page = await _load(_firstPage, event.param);
       emit(
-        PaginatedDataState.successful(
-          data: newData,
-          hasReachedMax: _checkIfMaxReached(meta, newData),
-          page: initialPage,
-          param: event.param,
+        state.copyWith(
+          status: DataStatus.success,
+          items: page.items,
+          hasMore: page.hasMore,
+          page: _firstPage,
         ),
       );
-    } on Object catch (e) {
-      emit(
-        PaginatedDataState.error(
-          data: state.data,
-          message: e.toString(),
-          hasReachedMax: state.hasReachedMax,
-          page: state.page,
-          param: event.param,
-        ),
-      );
-    } finally {
-      if (state is! ErrorPaginatedState) {
-        emit(
-          PaginatedDataState.idle(
-            data: state.data,
-            hasReachedMax: state.hasReachedMax,
-            page: state.page,
-            param: state.param,
-          ),
-        );
-      }
+    } on Object catch (error, stackTrace) {
+      emit(_failure(error, stackTrace));
     }
   }
 
-  Future<void> _onLoadNextPage(
-    _LoadNextPage<T, P> event,
+  Future<void> _onNextPageRequested(
+    PaginatedDataNextPageRequested<T, P> event,
     Emitter<PaginatedDataState<T, P>> emit,
   ) async {
-    if (state.isProcessing || state.hasReachedMax) return;
+    if (state.status == DataStatus.initial || state.isLoading) return;
+    if (!state.hasMore) return;
 
-    // Используем сохраненные параметры от первой страницы
-    final currentParam = state.param;
-
-    emit(
-      PaginatedDataState.processing(
-        data: state.data,
-        hasReachedMax: state.hasReachedMax,
-        page: state.page,
-        param: currentParam,
-      ),
-    );
+    final generation = _generation;
+    final nextPage = state.page + 1;
+    emit(state.copyWith(status: DataStatus.loading, error: null));
 
     try {
-      final nextPage = state.page + 1;
-      final response = await load(page: nextPage, param: currentParam);
-
-      final newItems = response.data ?? [];
-      final meta = response.meta?.toDomain();
+      final page = await _load(nextPage, state.param);
+      if (generation != _generation) return;
 
       emit(
-        PaginatedDataState.successful(
-          data: List.of(state.data)..addAll(newItems),
-          hasReachedMax: _checkIfMaxReached(meta, newItems),
+        state.copyWith(
+          status: DataStatus.success,
+          items: [...state.items, ...page.items],
+          hasMore: page.hasMore,
           page: nextPage,
-          param: currentParam,
         ),
       );
-    } on Object catch (e) {
-      emit(
-        PaginatedDataState.error(
-          data: state.data,
-          message: e.toString(),
-          hasReachedMax: state.hasReachedMax,
-          page: state.page,
-          param: currentParam,
-        ),
-      );
-    } finally {
-      if (state is! ErrorPaginatedState) {
-        emit(
-          PaginatedDataState.idle(
-            data: state.data,
-            hasReachedMax: state.hasReachedMax,
-            page: state.page,
-            param: currentParam,
-          ),
-        );
-      }
+    } on Object catch (error, stackTrace) {
+      if (generation != _generation) return;
+      emit(_failure(error, stackTrace));
     }
   }
 
-  Future<void> _onUpdateList(
-    _UpdateList<T, P> event,
+  void _onItemsUpdated(
+    PaginatedDataItemsUpdated<T, P> event,
     Emitter<PaginatedDataState<T, P>> emit,
-  ) async {
-    emit(state.copyWith(data: event.updatedList));
+  ) {
+    emit(state.copyWith(items: event.items));
   }
 
-  bool _checkIfMaxReached(PaginationMeta? meta, List<T> items) {
-    if (meta != null) {
-      return meta.currentPage >= meta.lastPage;
+  PaginatedDataState<T, P> _failure(Object error, StackTrace stackTrace) {
+    if (error is AppException) {
+      return state.copyWith(status: DataStatus.failure, error: error);
     }
-    return items.isEmpty;
+    mainTalker.handle(
+      error,
+      stackTrace,
+      'PaginatedDataBloc<$T>: ошибка не AppException',
+    );
+    return state.copyWith(
+      status: DataStatus.failure,
+      error: const UnknownException(),
+    );
   }
-}
-
-@freezed
-sealed class PaginatedDataEvent<T, P> with _$PaginatedDataEvent<T, P> {
-  const factory PaginatedDataEvent.loadFirstPage({
-    P? param,
-    @Default(true) bool force,
-  }) = _LoadFirstPage;
-
-  const factory PaginatedDataEvent.loadNextPage() = _LoadNextPage;
-
-  const factory PaginatedDataEvent.updateList({
-    required List<T> updatedList,
-  }) = _UpdateList;
-}
-
-@freezed
-sealed class PaginatedDataState<T, P> with _$PaginatedDataState<T, P> {
-  const PaginatedDataState._();
-
-  const factory PaginatedDataState.idle({
-    required List<T> data,
-    required bool hasReachedMax,
-    required int page,
-    P? param,
-  }) = _IdlePaginatedState;
-
-  const factory PaginatedDataState.processing({
-    required List<T> data,
-    required bool hasReachedMax,
-    required int page,
-    P? param,
-  }) = ProcessingPaginatedState;
-
-  const factory PaginatedDataState.successful({
-    required List<T> data,
-    required bool hasReachedMax,
-    required int page,
-    P? param,
-  }) = SuccessfulPaginatedState;
-
-  const factory PaginatedDataState.error({
-    required List<T> data,
-    required bool hasReachedMax,
-    required int page,
-    P? param,
-    String? message,
-  }) = ErrorPaginatedState;
-
-  bool get isProcessing => this is ProcessingPaginatedState;
 }

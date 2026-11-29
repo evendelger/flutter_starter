@@ -44,10 +44,9 @@ class _AppPaginatedCustomScrollViewState<T, P>
     _scrollController = ScrollController();
     _scrollController.addListener(_onScroll);
 
-    // Авто-загрузка, если список пуст и не было ошибки
-    if (widget.bloc.state.data.isEmpty &&
-        widget.bloc.state is! ErrorPaginatedState) {
-      widget.bloc.add(const PaginatedDataEvent.loadFirstPage());
+    // Первая загрузка, если список ещё не запрашивали
+    if (widget.bloc.state.status == DataStatus.initial) {
+      widget.bloc.add(PaginatedDataRequested<T, P>());
     }
   }
 
@@ -59,7 +58,7 @@ class _AppPaginatedCustomScrollViewState<T, P>
 
   void _onScroll() {
     if (_isBottom) {
-      widget.bloc.add(const PaginatedDataEvent.loadNextPage());
+      widget.bloc.add(PaginatedDataNextPageRequested<T, P>());
     }
   }
 
@@ -70,46 +69,49 @@ class _AppPaginatedCustomScrollViewState<T, P>
     return currentScroll >= (maxScroll - widget.scrollThreshold);
   }
 
+  /// Перезагрузка с текущим фильтром; индикатор держится до ответа
   Future<void> _onRefresh() async {
-    // При рефреше передаем param: null,
-    // чтобы Блок использовал прошлый (state.param)
-    // или передаем текущий, если логика требует сброса.
-    // В данном случае используем параметры из стейта блока внутри самого блока.
-    widget.bloc.add(
-      PaginatedDataEvent.loadFirstPage(
-        param: widget.bloc.state.param,
-      ),
+    final bloc = widget.bloc
+      ..add(
+        PaginatedDataRequested<T, P>(param: widget.bloc.state.param),
+      );
+    await bloc.stream.firstWhere(
+      (state) => !state.isLoading,
+      orElse: () => bloc.state,
     );
-    await Future<void>.delayed(const Duration(milliseconds: 50));
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<PaginatedDataBloc<T, P>, PaginatedDataState<T, P>>(
+    return BlocBuilder<PaginatedDataBloc<T, P>, PaginatedDataState<T, P>>(
       bloc: widget.bloc,
-      listener: (context, state) {},
       builder: (context, state) {
-        // Глобальная загрузка (первый запуск)
-        if (state.isProcessing && state.data.isEmpty) {
-          return widget.globalLoadingWidget ?? const AppLoader();
+        final data = state.items;
+
+        if (data.isEmpty) {
+          return switch (state.status) {
+            // Первая загрузка
+            DataStatus.initial || DataStatus.loading =>
+              widget.globalLoadingWidget ?? const AppLoader(),
+            // Ошибка на пустом экране
+            DataStatus.failure =>
+              widget.errorWidget ??
+                  Center(
+                    child: Text(
+                      switch (state.error) {
+                        final error? => context.localizeError(error),
+                        null => context.l10n.error,
+                      },
+                    ),
+                  ),
+            DataStatus.success =>
+              widget.emptyWidget ?? Center(child: Text(context.l10n.emptyText)),
+          };
         }
 
-        // Ошибка (пустой экран)
-        if (state is ErrorPaginatedState && state.data.isEmpty) {
-          final message = (state as ErrorPaginatedState).message;
-          return Center(
-            child: widget.errorWidget ?? Text(message ?? context.l10n.error),
-          );
-        }
-
-        // Пустой список
-        if (state.data.isEmpty && !state.isProcessing) {
-          return widget.emptyWidget ??
-              Center(child: Text(context.l10n.emptyText));
-        }
-
-        final data = state.data;
-        final showBottomLoader = !state.hasReachedMax;
+        // После ошибки лоадер скрыт: следующая прокрутка до конца — повтор
+        final showBottomLoader =
+            state.hasMore && state.status != DataStatus.failure;
 
         return RefreshIndicator(
           onRefresh: _onRefresh,

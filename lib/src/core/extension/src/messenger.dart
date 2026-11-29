@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_starter/src/core/constant/constant.dart';
 import 'package:flutter_starter/src/core/extension/extension.dart';
+import 'package:flutter_starter/src/core/model/model.dart';
 import 'package:flutter_starter/src/core/router/router.dart';
 import 'package:flutter_starter/src/core/theme/theme.dart';
 import 'package:flutter_starter/src/core/widget/widget.dart';
@@ -25,6 +26,13 @@ extension ContextMessengerX on BuildContext {
   Future<void> copyToClipboard(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     return showMessage('Скопировано', dialogType: MessageType.success);
+  }
+
+  /// Показать ошибку toast-сообщением: текст — через [localizeError].
+  /// Отменённый запрос ([RequestCancelledException]) не показывается.
+  Future<void> showError(AppException error) async {
+    if (error is RequestCancelledException) return;
+    return showMessage(localizeError(error), dialogType: MessageType.error);
   }
 
   /// Показать toast-сообщение поверх UI

@@ -51,3 +51,25 @@ extension ApiResponseX<T> on ApiResponse<T> {
   /// превратит в `fallback`.
   T requireData() => data ?? (throw StateError('ApiResponse.data is null'));
 }
+
+extension PaginatedApiResponseX<D> on ApiResponse<List<D>> {
+  /// Страница списка в доменной модели: элементы — через [toDomain],
+  /// `hasMore` — по `meta`, а без неё — по непустой странице.
+  ///
+  /// ```dart
+  /// final response = await _client.getItems(page: page);
+  /// return response.toPaginated((dto) => dto.toDomain());
+  /// ```
+  Paginated<T> toPaginated<T>(T Function(D dto) toDomain) {
+    final items = requireData().map(toDomain).toList();
+    final meta = this.meta;
+
+    return Paginated(
+      items: items,
+      hasMore: meta != null
+          ? meta.currentPage < meta.lastPage
+          : items.isNotEmpty,
+      total: meta?.total,
+    );
+  }
+}

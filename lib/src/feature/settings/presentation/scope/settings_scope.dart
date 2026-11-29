@@ -39,15 +39,14 @@ class SettingsScope extends StatelessWidget {
 
   // --- Methods --- //
 
-  static UnaryScopeMethod<AppThemeType> get setTheme => _scope.unary(
-    (context, theme) => SettingsEvent.setTheme(themeType: theme),
-  );
+  static UnaryScopeMethod<AppThemeType> get setTheme =>
+      _scope.unary((context, theme) => SettingsThemeSelected(theme));
 
   @override
   Widget build(BuildContext context) => BlocProvider<SettingsBloc>(
     create: (context) =>
         SettingsBloc(settingsRepository: context.repository.settings)
-          ..add(const SettingsEvent.getData()),
+          ..add(const SettingsStarted()),
     child: child,
   );
 }

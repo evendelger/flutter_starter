@@ -6,20 +6,23 @@ import 'package:flutter_starter/src/app/router/router.dart';
 /// Корневой роут приложения.
 ///
 /// По умолчанию авторизация необязательна — приложение стартует сразу
-/// на главном экране. Чтобы сделать вход обязательным, повесьте
-/// `AuthGuard` на нужную ветку (см. пример ниже) и передайте в него
-/// `AuthBloc` через `AuthScope.blocOf(context)`.
+/// на главном экране. Чтобы сделать вход обязательным, раскомментируйте
+/// `AuthGuard` ниже (или повесьте его на нужную ветку) и редирект
+/// в `AuthListener`.
 /// {@endtemplate}
 final class AppRoutes {
   /// {@macro app_routes}
-  const AppRoutes();
+  const AppRoutes({required this.isAuthenticated});
+
+  /// Статус сессии для `AuthGuard` — из `AuthScope`, см. `AppRouterBuilder`
+  final bool Function() isAuthenticated;
 
   /// Метод для получения корневого роута приложения
   AutoRoute get root => AutoRoute(
     path: '/',
     page: AppWrapperRoute.page,
     // Требовать авторизацию для всего приложения:
-    // guards: [AuthGuard(authBloc)],
+    // guards: [AuthGuard(isAuthenticated: isAuthenticated)],
     children: [
       // Вложенные ветки: Главный экран
       ...const MainRoutes().routes,

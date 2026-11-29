@@ -24,4 +24,5 @@ export 'app_toast_message.dart';
 export 'app_top_bar.dart';
 export 'scope/bloc_scope.dart';
 export 'scope/cubit_scope.dart';
+export 'scope/exception_localizer_scope.dart';
 export 'scope/scope.dart';

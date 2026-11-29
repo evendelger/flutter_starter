@@ -112,6 +112,12 @@ class AppLocalizationsRu extends AppLocalizations {
   String get errorUnknown => 'Неизвестная ошибка, попробуйте позже';
 
   @override
+  String get errorNetwork => 'Нет соединения с интернетом';
+
+  @override
+  String get errorUnauthorized => 'Сессия истекла, войдите снова';
+
+  @override
   String get errorSomethingWrong => 'Что-то пошло не так.\nПопробуйте позже.';
 
   @override

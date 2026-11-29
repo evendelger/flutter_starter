@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_starter/src/app/router/app_router.dart';
 import 'package:flutter_starter/src/core/router/app_router_observer.dart';
+import 'package:flutter_starter/src/feature/auth/presentation/scope/auth_scope.dart';
 
 typedef RouterWidgetBuilder =
     Widget Function(
@@ -27,7 +28,10 @@ class _AppRouterBuilderState extends State<AppRouterBuilder> {
   @override
   void initState() {
     super.initState();
-    _appRouter = AppRouter();
+    // Роутер создаётся под AuthScope: гард читает статус на каждой навигации
+    _appRouter = AppRouter(
+      isAuthenticated: () => AuthScope.isAuthenticatedOf(context),
+    );
   }
 
   @override

@@ -292,6 +292,18 @@ abstract class AppLocalizations {
   /// **'Неизвестная ошибка, попробуйте позже'**
   String get errorUnknown;
 
+  /// No description provided for @errorNetwork.
+  ///
+  /// In ru, this message translates to:
+  /// **'Нет соединения с интернетом'**
+  String get errorNetwork;
+
+  /// No description provided for @errorUnauthorized.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сессия истекла, войдите снова'**
+  String get errorUnauthorized;
+
   /// No description provided for @errorSomethingWrong.
   ///
   /// In ru, this message translates to:

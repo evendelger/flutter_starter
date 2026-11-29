@@ -1,17 +1,14 @@
 part of 'settings_bloc.dart';
 
+/// Фаза загрузки информации о приложении. Ошибки нет: репозиторий
+/// не бросает, а оставляет `appInfo == null`.
+enum SettingsStatus { initial, loading, success }
+
+/// Состояние [SettingsBloc]
 @freezed
-sealed class SettingsState with _$SettingsState {
-  const factory SettingsState.idle({
+abstract class SettingsState with _$SettingsState {
+  const factory SettingsState({
     required SettingsData data,
-  }) = SettingsStateIdle;
-
-  const factory SettingsState.loading({
-    required SettingsData data,
-  }) = SettingsStateLoading;
-
-  const factory SettingsState.error({
-    required SettingsData data,
-    String? message,
-  }) = SettingsStateError;
+    @Default(SettingsStatus.initial) SettingsStatus status,
+  }) = _SettingsState;
 }

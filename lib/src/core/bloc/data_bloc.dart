@@ -1,78 +1,65 @@
+import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_starter/src/core/bloc/data_status.dart';
+import 'package:flutter_starter/src/core/model/model.dart';
+import 'package:flutter_starter/src/core/utils/logger.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'data_bloc.freezed.dart';
+part 'data_event.dart';
+part 'data_state.dart';
 
+/// Загрузчик ресурса: репозиторий, который бросает только [AppException]
+typedef DataLoader<T, P> = Future<T> Function(P? param);
+
+/// {@template data_bloc}
+/// Bloc одного ресурса (профиль, детали, справочник).
+///
+/// [DataRequested] перезапускает загрузку: новый запрос отменяет
+/// незавершённый (`restartable`). Данные сохраняются во всех состояниях,
+/// ошибка лежит в `state.error` до следующего запроса.
+///
+/// ```dart
+/// DataBloc<Profile, void>(load: (_) => repository.getProfile())
+///   ..add(const DataRequested());
+/// ```
+/// {@endtemplate}
 class DataBloc<T, P> extends Bloc<DataEvent<T, P>, DataState<T>> {
-  DataBloc({required this.load}) : super(const DataState.idle()) {
-    on<_FetchData<T, P>>(_onFetch);
-    on<_UpdateData<T, P>>(_onUpdate);
+  /// {@macro data_bloc}
+  DataBloc({required this._load}) : super(DataState<T>()) {
+    on<DataRequested<T, P>>(_onRequested, transformer: restartable());
+    on<DataUpdated<T, P>>(_onUpdated);
   }
 
-  final Future<T> Function({P? param}) load;
+  final DataLoader<T, P> _load;
 
-  Future<void> _onFetch(
-    _FetchData<T, P> event,
+  Future<void> _onRequested(
+    DataRequested<T, P> event,
     Emitter<DataState<T>> emit,
   ) async {
-    if (state.isProcessing) return;
-
-    if (event.force) {
-      emit(DataState.processing(data: state.data));
-    }
+    emit(state.copyWith(status: DataStatus.loading, error: null));
 
     try {
-      final data = await load(param: event.param);
-
-      emit(DataState.successful(data: data));
-    } on Object catch (e) {
-      emit(DataState.error(data: state.data, message: e.toString()));
-    } finally {
-      emit(DataState.idle(data: state.data));
+      final data = await _load(event.param);
+      emit(state.copyWith(status: DataStatus.success, data: data));
+    } on AppException catch (error) {
+      emit(state.copyWith(status: DataStatus.failure, error: error));
+    } on Object catch (error, stackTrace) {
+      mainTalker.handle(
+        error,
+        stackTrace,
+        'DataBloc<$T>: ошибка не AppException',
+      );
+      emit(
+        state.copyWith(
+          status: DataStatus.failure,
+          error: const UnknownException(),
+        ),
+      );
     }
-    return;
   }
 
-  Future<void> _onUpdate(
-    _UpdateData<T, P> event,
-    Emitter<DataState<T>> emit,
-  ) async {
-    emit(DataState.successful(data: event.data));
-    emit(DataState.idle(data: state.data));
+  void _onUpdated(DataUpdated<T, P> event, Emitter<DataState<T>> emit) {
+    emit(state.copyWith(status: DataStatus.success, data: event.data));
   }
-}
-
-@freezed
-sealed class DataEvent<T, P> with _$DataEvent<T, P> {
-  const factory DataEvent.fetch({
-    P? param,
-    @Default(true) bool force,
-  }) = _FetchData;
-
-  const factory DataEvent.update({
-    T? data,
-  }) = _UpdateData;
-}
-
-@freezed
-sealed class DataState<T> with _$DataState<T> {
-  const DataState._();
-
-  /// Idling state
-  const factory DataState.idle({T? data}) = _DataState;
-
-  /// Processing
-  const factory DataState.processing({T? data}) = ProcessingDataState;
-
-  /// Successful
-  const factory DataState.successful({T? data}) = SuccessfulDataState;
-
-  /// An error has occurred
-  const factory DataState.error({T? data, String? message}) = ErrorDataState;
-
-  bool get isProcessing => this is ProcessingDataState;
-
-  bool get isSuccessful => this is SuccessfulDataState;
-
-  bool get isError => this is ErrorDataState;
 }

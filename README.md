@@ -96,8 +96,8 @@ lib/src/
 
 1. Повесить `AuthGuard` на нужную ветку роутов — см. закомментированный пример
    в `AppRoutes.root` (`lib/src/app/router/app_routes.dart`)
-2. Раскомментировать редирект в `AppListeners`
-   (`lib/src/app/widget/app_listeners.dart`)
+2. Раскомментировать редирект в `AuthListener`
+   (`lib/src/feature/auth/presentation/scope/auth_scope.dart`)
 3. Реализовать вход в `AuthRepository` и форму в `LoginScreen`
 
 ### Push-уведомления
