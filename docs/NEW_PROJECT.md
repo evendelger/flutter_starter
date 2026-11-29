@@ -34,7 +34,7 @@ Code будет сопротивляться ровно той работе, р�
 | Вводная рамка «This is a project template» и два ограничения под ней | начало файла |
 | Команда `make rename` | раздел Commands |
 | Раздел Rename tooling | ближе к концу Architecture |
-| Оговорки «config ship with `example.com` placeholders», «assets ship empty», «Keep this feature dormant in the template», «in a derived project» | разделы API client, Theme & assets, Push notifications, Authentication |
+| Оговорки «config ship with `example.com` placeholders», «ship empty», «Keep it dormant», «`darkTheme` is a placeholder» | разделы Database & API, «Theme, assets, localization», Push notifications |
 | Конвенция `TODO(template):` | раздел Conventions |
 | Абзац «CI & branches»: работа в шаблоне напрямую в `main`, доставка выключена — заменить моделью веток проекта (раздел 7 ниже) | раздел Commands |
 
