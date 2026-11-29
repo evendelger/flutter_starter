@@ -1,0 +1,78 @@
+import 'dart:async';
+
+import 'package:bloc_concurrency/bloc_concurrency.dart' as bloc_concurrency;
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_starter/src/core/model/model.dart';
+import 'package:flutter_starter/src/feature/auth/domain/repository/i_auth_repository.dart';
+import 'package:flutter_starter/src/feature/user/domain/model/user.dart';
+import 'package:flutter_starter/src/feature/user/domain/model/user_exception.dart';
+import 'package:flutter_starter/src/feature/user/domain/repository/i_user_repository.dart';
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+part 'user_bloc.freezed.dart';
+part 'user_event.dart';
+part 'user_state.dart';
+
+/// {@template user_bloc}
+/// Состояние текущего пользователя.
+///
+/// Авторизация в шаблоне необязательна, поэтому `state.user` может быть
+/// `null` — это штатная ситуация «гость».
+/// {@endtemplate}
+class UserBloc extends Bloc<UserEvent, UserState> {
+  /// {@macro user_bloc}
+  UserBloc({
+    required User? user,
+    required this._authRepository,
+    required this._userRepository,
+  }) : super(UserState.idle(user: user)) {
+    on<UserEvent>(
+      (event, emit) => switch (event) {
+        _GetUserData() => _getUserData(event, emit),
+        _UpdateUserState() => _onUpdateUserState(event, emit),
+      },
+      transformer: bloc_concurrency.sequential(),
+    );
+
+    _userSubscription = _authRepository.user
+        .where((user) => !identical(user, state.user))
+        .map<UserState>((user) => UserState.idle(user: user))
+        .listen(
+          (state) => add(UserEvent.updateUserState(state: state)),
+          cancelOnError: false,
+        );
+
+    // Данные с сервера подтягиваем только для авторизованного пользователя
+    if (user != null) {
+      add(const UserEvent.getUserData());
+    }
+  }
+
+  final IAuthRepository _authRepository;
+
+  final IUserRepository _userRepository;
+
+  late StreamSubscription<UserState> _userSubscription;
+
+  Future<void> _getUserData(_GetUserData event, Emitter<UserState> emit) async {
+    final user = state.user;
+
+    try {
+      await _userRepository.getUserData();
+    } on UserException catch (error) {
+      emit(UserState.error(exception: error, user: user));
+    } finally {
+      emit(UserState.idle(user: user));
+    }
+  }
+
+  void _onUpdateUserState(_UpdateUserState event, Emitter<UserState> emit) {
+    emit(event.state);
+  }
+
+  @override
+  Future<void> close() async {
+    await _userSubscription.cancel();
+    return super.close();
+  }
+}

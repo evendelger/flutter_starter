@@ -12,8 +12,10 @@ make rename NAME=my_app BUNDLE_ID=com.company.myapp APP_NAME="My App" DOMAIN=mya
 Скрипт переименует Dart-пакет и все импорты, описание в `pubspec.yaml`,
 `Config.appName` и `Config.prefsNamespace`, ключ `appName` в ARB,
 Android `namespace`/`applicationId`/`MainActivity` (вместе с каталогом),
-iOS bundle id и отображаемые имена, схему и домен deep links. Затем сам
-прогонит `flutter pub get`, `flutter gen-l10n` и `build_runner`.
+iOS bundle id и отображаемые имена, схему и домен deep links (без `DOMAIN`
+домен не меняется). Затем сам прогонит `pub get` (приложение и `client_api`),
+`flutter gen-l10n`, `make runner`, `dart fix --code=directives_ordering`
+(импорты были отсортированы под старое имя пакета) и `make format`.
 
 Проверка: `make check` должен быть зелёным (нужен `bloc` CLI:
 `dart pub global activate bloc_tools`).
@@ -45,6 +47,9 @@ Code будет сопротивляться ровно той работе, р�
   платформенного конфига или ассетов
 - Ловушка `build.yaml` (файл вне glob'ов молча не генерируется) и список
   генерируемых файлов
+- Правила слоёв — их проверяет `test/architecture_test.dart`. Если проекту
+  нужна новая папка слоя или узел `app/`, правка вносится в константы теста
+  и в раздел Layer layout вместе, а не обходится
 - Разделы Conventions и Linting
 
 ### Дописать под проект

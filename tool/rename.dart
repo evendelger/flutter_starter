@@ -27,13 +27,15 @@ void main(List<String> args) {
   }
 
   final current = _CurrentValues.read();
+  // Без --domain домен не трогаем: повторный rename не должен сбрасывать его
+  final domain = options.domain ?? current.domain;
 
   print('Переименование:');
   print('  пакет:     ${current.packageName} -> ${options.name}');
   print('  bundle id: ${current.bundleId} -> ${options.bundleId}');
   print('  название:  ${current.appName} -> ${options.appName}');
   print('  схема:     ${current.scheme} -> ${options.scheme}');
-  print('  домен:     ${current.domain} -> ${options.domain}');
+  print('  домен:     ${current.domain} -> $domain');
   print('');
 
   // 1. Dart-пакет: pubspec + все импорты
@@ -73,13 +75,13 @@ void main(List<String> args) {
           '"${options.appName} (dev)"',
       RegExp('"${RegExp.escape(current.appName)}"'): '"${options.appName}"',
       RegExp('android:host="${RegExp.escape(current.domain)}"'):
-          'android:host="${options.domain}"',
+          'android:host="$domain"',
       RegExp('android:scheme="${RegExp.escape(current.scheme)}"'):
           'android:scheme="${options.scheme}"',
     },
     extensions: {'.kts', '.gradle', '.xml', '.kt'},
   );
-  _moveMainActivity(current.bundleId, packagePath);
+  _moveMainActivity(packagePath);
 
   // 4. iOS
   _replaceInFile(File('ios/Runner.xcodeproj/project.pbxproj'), {
@@ -91,15 +93,14 @@ void main(List<String> args) {
         '<string>${options.appName}</string>',
     RegExp('<string>${RegExp.escape(current.scheme)}</string>'):
         '<string>${options.scheme}</string>',
-    RegExp('applinks:${RegExp.escape(current.domain)}'):
-        'applinks:${options.domain}',
+    RegExp('applinks:${RegExp.escape(current.domain)}'): 'applinks:$domain',
   });
 
   print('');
-  print('Готово. Дальше:');
-  print('  1. flutter pub get');
-  print('  2. flutter gen-l10n');
-  print('  3. dart run build_runner build -d');
+  print('Готово. `make rename` сам выполняет шаги 1–3; при запуске без make:');
+  print('  1. flutter pub get && (cd packages/client_api && dart pub get)');
+  print('  2. flutter gen-l10n && make runner');
+  print('  3. dart fix --apply --code=directives_ordering . && make format');
   print('  4. Обновить API_BASE_URL в config/*.json');
   print('  5. Заменить иконку и splash (assets/), затем `make splash`');
 }
@@ -114,7 +115,7 @@ const _usage = '''
   --bundle-id  applicationId / PRODUCT_BUNDLE_IDENTIFIER, например com.company.myapp
   --app-name   отображаемое название приложения, например "My App"
   --scheme     схема deep links (по умолчанию — значение --name без подчёркиваний)
-  --domain     домен universal/app links (по умолчанию example.com)
+  --domain     домен universal/app links (по умолчанию остаётся текущий)
 ''';
 
 class _Options {
@@ -123,14 +124,14 @@ class _Options {
     required this.bundleId,
     required this.appName,
     required this.scheme,
-    required this.domain,
+    this.domain,
   });
 
   final String name;
   final String bundleId;
   final String appName;
   final String scheme;
-  final String domain;
+  final String? domain;
 }
 
 _Options? _parseArgs(List<String> args) {
@@ -161,7 +162,7 @@ _Options? _parseArgs(List<String> args) {
     bundleId: bundleId,
     appName: appName,
     scheme: map['scheme'] ?? name.replaceAll('_', ''),
-    domain: map['domain'] ?? 'example.com',
+    domain: map['domain'],
   );
 }
 
@@ -252,7 +253,7 @@ void _replaceInDir(
 }
 
 /// Переносит MainActivity.kt в каталог, соответствующий новому bundle id
-void _moveMainActivity(String oldBundleId, String newPackagePath) {
+void _moveMainActivity(String newPackagePath) {
   const kotlinRoot = 'android/app/src/main/kotlin';
   final root = Directory(kotlinRoot);
   if (!root.existsSync()) return;
@@ -272,13 +273,12 @@ void _moveMainActivity(String oldBundleId, String newPackagePath) {
   activity.deleteSync();
   print('  перенесён ${activity.path} -> ${target.path}');
 
-  // Чистим опустевшие каталоги старого пакета
-  final oldRoot = Directory('$kotlinRoot/${oldBundleId.split('.').first}');
-  final isEmpty =
-      oldRoot.existsSync() &&
-      oldRoot.listSync(recursive: true).whereType<File>().isEmpty;
-  if (isEmpty) {
-    oldRoot.deleteSync(recursive: true);
+  // Чистим опустевшие каталоги старого пакета снизу вверх. Корень старого
+  // пакета целиком удалять нельзя: у com.example.x и com.acme.y общий `com/`.
+  var dir = activity.parent;
+  while (dir.path != root.path && dir.listSync().isEmpty) {
+    dir.deleteSync();
+    dir = dir.parent;
   }
 }
 

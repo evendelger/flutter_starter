@@ -14,18 +14,20 @@ KEY_PROPERTIES_PATH ?= android/key.properties
 
 # Пример:
 #   make rename NAME=my_app BUNDLE_ID=com.company.myapp APP_NAME="My App" DOMAIN=myapp.com
-DOMAIN ?= example.com
-
 .PHONY: rename
 rename:
 	@if [ -z "$(NAME)" ] || [ -z "$(BUNDLE_ID)" ] || [ -z "$(APP_NAME)" ]; then \
 		echo "Использование: make rename NAME=my_app BUNDLE_ID=com.company.myapp APP_NAME=\"My App\" [DOMAIN=myapp.com]"; \
 		exit 1; \
 	fi
-	dart run tool/rename.dart --name $(NAME) --bundle-id $(BUNDLE_ID) --app-name "$(APP_NAME)" --domain $(DOMAIN)
+	dart run tool/rename.dart --name $(NAME) --bundle-id $(BUNDLE_ID) --app-name "$(APP_NAME)" $(if $(DOMAIN),--domain $(DOMAIN))
 	flutter pub get
+	cd packages/client_api && dart pub get
 	flutter gen-l10n
-	dart run build_runner build -d
+	$(MAKE) runner
+	# Импорты отсортированы под старое имя пакета: package:<новое>/ встаёт в алфавите на другое место
+	dart fix --apply --code=directives_ordering .
+	$(MAKE) format
 
 # ==== DEVELOPMENT ====
 
@@ -36,8 +38,10 @@ run:
 # ==== CHECKS ====
 # `make check` — то, что должно быть зелёным перед коммитом (и что гоняет CI).
 
-# Все Dart-файлы под git, включая новые неотслеживаемые; сгенерированные исключены .gitignore
-DART_FILES = git ls-files --cached --others --exclude-standard -- '*.dart'
+# Все Dart-файлы под git, включая новые неотслеживаемые; сгенерированные исключены .gitignore.
+# Удалённые, но ещё не закоммиченные файлы git продолжает перечислять — их отсеиваем.
+DART_FILES = git ls-files --cached --others --exclude-standard -- '*.dart' | \
+	while IFS= read -r f; do [ -f "$$f" ] && printf '%s\n' "$$f"; done
 
 .PHONY: format
 format:
@@ -139,8 +143,10 @@ clean:
 	flutter pub get
 	cd ios && pod install --repo-update && cd ..
 
+# Сначала client_api: его DTO не хранятся в git, а приложение от них зависит (как в CI)
 .PHONY: runner
 runner:
+	cd packages/client_api && dart run build_runner build -d
 	dart run build_runner build -d
 
 .PHONY: watch-runner

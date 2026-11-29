@@ -16,8 +16,10 @@ make rename NAME=my_app BUNDLE_ID=com.company.myapp APP_NAME="My App" DOMAIN=mya
 
 Команда переименует Dart-пакет и все импорты, `Config.appName`, namespace
 SharedPreferences, Android `namespace`/`applicationId`/`MainActivity`,
-iOS bundle id и отображаемое имя, схему и домен deep links, после чего
-выполнит `pub get`, `gen-l10n` и `build_runner`.
+iOS bundle id и отображаемое имя, схему и домен deep links (без `DOMAIN`
+домен остаётся прежним), после чего выполнит `pub get`, `gen-l10n`,
+кодогенерацию (`make runner`), пересортирует импорты под новое имя пакета
+и отформатирует код.
 
 Дальше вручную:
 
@@ -59,8 +61,8 @@ make shorebird-ios
 ## Кодогенерация
 
 ```sh
-make runner          # dart run build_runner build -d
-make watch-runner    # watch-режим
+make runner          # build_runner: сначала packages/client_api, затем приложение
+make watch-runner    # watch-режим, только приложение
 ```
 
 Запускать после изменения моделей (freezed/json), роутов (`@AutoRoute`),
@@ -70,16 +72,20 @@ make watch-runner    # watch-режим
 
 ```
 lib/src/
-  core/          # api, bloc (DataBloc/PaginatedDataBloc), database, router,
-                 # theme, utils, widget, scope-обёртки для DI
-  feature/
-    app/         # bootstrap, корневые роуты, оболочка с табами
+  app/           # composition root: bootstrap, DI, роутер, AppDatabase, корневые виджеты
+  core/          # инфраструктура без знания о фичах: api, bloc (DataBloc/PaginatedDataBloc),
+                 # database, router, theme, utils, widget
+  feature/       # каждая фича — domain/ (модели, интерфейсы), data/ (реализации),
+                 # presentation/ (bloc, scope, view, …)
     auth/        # авторизация — необязательна, см. ниже
     home/        # единственный экран
     notification/# push-уведомления — код есть, но не инициализируется
-    settings/    # тема, версия приложения, конфиг
+    settings/    # тема, информация о приложении и устройстве
     user/        # текущий пользователь
 ```
+
+Границы слоёв проверяет `test/architecture_test.dart` (входит в `make test`),
+правила — в `CLAUDE.md`, раздел Layer layout.
 
 ### Авторизация
 
@@ -89,14 +95,14 @@ lib/src/
 Чтобы сделать вход обязательным:
 
 1. Повесить `AuthGuard` на нужную ветку роутов — см. закомментированный пример
-   в `AppRoutes.root` (`lib/src/feature/app/router/app_routes.dart`)
+   в `AppRoutes.root` (`lib/src/app/router/app_routes.dart`)
 2. Раскомментировать редирект в `AppListeners`
-   (`lib/src/feature/app/widget/app_listeners.dart`)
+   (`lib/src/app/widget/app_listeners.dart`)
 3. Реализовать вход в `AuthRepository` и форму в `LoginScreen`
 
 ### Push-уведомления
 
-Код (`lib/src/feature/notification/`) и зависимости
+Код (`lib/src/feature/notification/`, `lib/src/core/notification/`) и зависимости
 (`firebase_core`, `firebase_messaging`, `flutter_local_notifications`)
 оставлены в проекте, но **не инициализируются**. Чтобы включить:
 
@@ -104,13 +110,13 @@ lib/src/
    `google-services.json` и `GoogleService-Info.plist`
 2. Раскомментировать блок с `Firebase.initializeApp()` и
    `NotificationService.setup()` в `MainRunner.run()`
-   (`lib/src/feature/app/logic/runner.dart`)
+   (`lib/src/app/bootstrap/main_runner.dart`)
 3. Заменить `Firebase.initializeApp()` на вариант с `DefaultFirebaseOptions`
    в `notification_service.dart` (отмечено `TODO(template)`)
 
 ### Новая вкладка
 
-1. Создать фичу с `router/`, `view/` по образцу `feature/home`
+1. Создать фичу с `presentation/router/`, `presentation/view/` по образцу `feature/home`
 2. Добавить `...<Feature>Routes.tabRoutes` в `MainRoutes.routes`
 3. Добавить роут в `MainShell._tabs` и элемент в `AppBottomNavBar.items`
    (панель появляется автоматически, когда вкладок больше одной)

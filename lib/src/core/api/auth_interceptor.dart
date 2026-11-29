@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter_starter/src/feature/auth/data/repositories/token_storage.dart';
+import 'package:flutter_starter/src/core/api/i_token_storage.dart';
 
 /// {@template auth_interceptor}
 /// Интерсептор авторизации: подставляет Bearer-токен в запросы

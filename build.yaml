@@ -4,20 +4,20 @@ targets:
       freezed:freezed:
         enabled: true
         generate_for:
-          - lib/src/feature/**/model/**
-          - lib/src/core/model/models/**
+          - lib/src/feature/**/domain/**
+          - lib/src/feature/**/presentation/bloc/**
+          - lib/src/feature/**/presentation/cubit/**
+          - lib/src/core/model/**
           - lib/src/core/bloc/**
-          - lib/src/feature/**/bloc/**
-          - lib/src/feature/**/cubit/**
 
       json_serializable:
         enabled: true
         generate_for:
-          - lib/src/feature/**/model/**
-          - lib/src/core/model/models/**
+          - lib/src/feature/**/domain/**
+          - lib/src/core/model/**
 
       drift_dev:
         enabled: true
         generate_for:
-          - lib/src/feature/**/database/**
-          - lib/src/core/database/drift/**
+          - lib/src/feature/**/data/database/**
+          - lib/src/app/database/**

@@ -31,7 +31,7 @@ flutter run --flavor development --dart-define-from-file=config/development.json
 flutter run --flavor production  --dart-define-from-file=config/production.json
 
 # Codegen — after touching models, blocs, routes, drift schemas or assets
-make runner                    # dart run build_runner build -d
+make runner                    # build_runner in packages/client_api, then in the app
 make watch-runner
 
 # Localization only
@@ -73,7 +73,7 @@ imports one by one, and don't run a bare `dart fix --apply` (it would rewrite th
 
 ### Entry point & bootstrap
 
-`lib/main.dart` → `MainRunner.run()` (`lib/src/feature/app/logic/runner.dart`):
+`lib/main.dart` → `MainRunner.run()` (`lib/src/app/bootstrap/main_runner.dart`):
 
 1. Flutter bindings + native splash preserved
 2. `FlutterError.onError` and `runZonedGuarded` wired to `AppLogger` (`lib/src/core/utils/logger.dart`)
@@ -90,34 +90,62 @@ New global initialization goes inside this sequence — not into widget `initSta
 
 ```
 lib/src/
-  core/          # Infrastructure shared by all features
-    api/         #   ApiClient (Dio config), AuthInterceptor, apiCall
-    bloc/        #   DataBloc / PaginatedDataBloc base classes
-    constant/    #   Config, UIConfig, generated assets, l10n
-    database/    #   Drift AppDatabase + typed SharedPreferences DAOs
-    extension/   #   BuildContext / Dio / String / num extensions
-    model/       #   Exceptions, shared models, Dependencies & Repository storages
-    router/      #   AppRouter, router builder, observer, custom pages
-    theme/       #   AppTheme, AppPalette, typography, animations
-    utils/       #   logger (mainTalker), converters, modal helpers
-    widget/      #   Reusable App* widgets + scope wrappers
+  app/             # Composition root — the only place that knows every feature
+    bootstrap/     #   MainRunner, startup error screen
+    di/            #   Dependencies/Repository storages + scopes, context.repository (di.dart)
+    router/        #   AppRouter (@AutoRouterConfig), AppRoutes, MainRoutes, MainShell, wrappers
+    database/      #   AppDatabase (@DriftDatabase lists the feature tables and DAOs)
+    widget/        #   AppRoot, AppScope, AppConfiguration, AppListeners, AppBottomNavBar
+  core/            # Infrastructure; knows nothing about app/ and feature/
+    api/           #   ApiClient (Dio config), AuthInterceptor, ITokenStorage, apiCall
+    bloc/          #   DataBloc / PaginatedDataBloc base classes
+    constant/      #   Config, UIConfig, generated assets, l10n
+    database/      #   drift connection, typed SharedPreferences DAOs, TokenStorage
+    extension/     #   BuildContext (l10n, theme) / Dio / String / num extensions
+    model/         #   Exceptions, shared models (PaginationMeta, AppDeviceInfo)
+    notification/  #   NotificationService (dormant push infrastructure)
+    router/        #   Router observer, custom pages
+    theme/         #   AppTheme, AppPalette, typography, animations
+    utils/         #   logger (mainTalker), converters, modal helpers
+    widget/        #   Reusable App* widgets, BlocScope / CubitScope / Scope
   feature/<name>/
-    bloc/        # BLoC + freezed event/state (part files)
-    cubit/       # Cubit, when a full BLoC is overkill
-    data/        #   repository/ + mappers/ (DTO ↔ domain)
-    database/    # Feature DAO / drift table
-    model/       # freezed domain models, feature exceptions
-    router/      # <Feature>Routes with tabRoutes / overlayRoutes
-    scope/       # <Feature>Scope — DI + typed accessors
-    view/        # Screens annotated with @RoutePage()
-    widget/      # Feature-local widgets
+    domain/        # Pure Dart: no Flutter, no dio/client_api/drift
+      model/       #   freezed models, enums, <Name>Exception + <Name>ErrorType
+      repository/  #   I<Name>Repository — the interface only
+      service/     #   only when logic spans several repositories or blocs
+    data/
+      repository/  #   <Name>Repository implements I<Name>Repository
+      mapper/      #   <entity>_api_mapper.dart (DTO → domain), <entity>_db_mapper.dart
+      database/    #   drift tables, DAOs (i_<name>_dao.dart + impl), prefs DAOs
+      source/      #   optional remote/local data sources
+    presentation/
+      bloc/        #   BLoC + freezed event/state (part files)
+      cubit/       #   Cubit, when a full BLoC is overkill
+      scope/       #   <Name>Scope (+ <Name>Listener) — the only consumers of the bloc type
+      router/      #   <Name>Routes with tabRoutes / overlayRoutes
+      view/        #   Screens annotated with @RoutePage()
+      widget/      #   Feature-local widgets
+      l10n/        #   Localization of the feature exception
 ```
 
-Current features: `app`, `auth`, `user`, `settings`, `notification`, `home`.
+Current features: `auth`, `user`, `settings`, `notification`, `home`.
 
-Direction of dependencies: `feature/*` may import `core/*`; `core/*` must **not** import `feature/*`.
-Cross-feature imports are allowed only for `model/`, `data/` and `scope/` — never another feature's
-`view/` or `bloc/` internals.
+Dependencies go `app → feature → core`; inside a feature `presentation → domain ← data`.
+`test/architecture_test.dart` enforces it (part of `make test`):
+
+- `core/` does not import `app/` or `feature/`.
+- A feature file lives in `feature/<name>/<layer>/<sublayer>/` with exactly the folders above.
+- Features don't import `app/`, except three nodes that aggregate every feature by nature:
+  `app/router/router.dart` (generated `XRoute`s — from `presentation/`),
+  `app/database/app_database.dart` (`AppDatabase`, drift rows — from `data/`),
+  `app/di/di.dart` (`context.repository` — from `presentation/scope/` only).
+- Another feature is reachable only through its `domain/` and `presentation/scope/`.
+- `domain/` imports only `domain/` and `core/model/`; no `package:flutter*`, `dart:ui`, `dart:io`,
+  `bloc`, `auto_route`, `dio`, `retrofit`, `client_api`, `drift`, `shared_preferences`.
+- `presentation/` and `data/` don't import each other — presentation depends on `domain/` interfaces.
+- `view/` and `widget/` don't import `bloc/` / `cubit/` — state comes through `XScope.xxxOf`.
+
+`app/` itself may import anything: it is where features are wired together.
 
 ### Dependency injection — scopes, not a service locator
 
@@ -128,12 +156,15 @@ DependenciesScope → RepositoryScope → AppScope( SettingsScope → AuthScope 
                                                                               └ UserScope (in AppWrapperPage)
 ```
 
-Access through the `BuildContext` extensions in `core/extension/src/build_context.dart`:
+Access through `BuildContext` extensions:
 
 ```dart
+// app/di/dependencies_context_x.dart (import app/di/di.dart) — only in presentation/scope/ and app/
 context.dependencies   // IDependenciesStorage
 context.repository     // IRepositoryStorage — context.repository.user, .auth, ...
 context.database       // AppDatabase
+
+// core/extension/src/build_context.dart — anywhere
 context.l10n           // AppLocalizations
 context.theme / context.textTheme / context.colorScheme
 ```
@@ -154,12 +185,14 @@ class SomeScope extends StatelessWidget {
 ```
 
 New repositories are registered in `RepositoryStorage`; new low-level clients/storages in
-`DependenciesStorage`. Both expose an `I*` interface — depend on the interface, not the impl.
+`DependenciesStorage` (both in `app/di/`). Both expose an `I*` interface — depend on the interface,
+not the impl.
 
 ### Navigation (Auto Route)
 
-`AppRouter` (`core/router/app_router.dart`) is the root router, Cupertino transitions by default,
-`replaceInRouteName: 'Screen|Page|Shell|Sheet,Route'` — so `HomeScreen` → `HomeRoute`.
+`AppRouter` (`app/router/app_router.dart`) is the root router, Cupertino transitions by default,
+`replaceInRouteName: 'Screen|Page|Shell|Sheet,Route'` — so `HomeScreen` → `HomeRoute`. Features
+import the generated routes from `app/router/router.dart`.
 
 ```
 AuthRoutes              → /auth/login   (flat, not the start destination)
@@ -198,8 +231,13 @@ so there a stale file can't hide anything.
 
 ### Data layer & error handling
 
-Repositories return **domain models**, never DTOs. Mapping lives in `data/mappers/`
-(`user_api_mapper.dart` — DTO → domain, `user_db_mapper.dart` — drift row ↔ domain).
+A repository is split in two files: the interface `I<Name>Repository` in
+`domain/repository/i_<name>_repository.dart` and `final class <Name>Repository` in
+`data/repository/<name>_repository.dart`. Blocs import only the interface, so DTOs and DAOs never
+reach presentation. Repositories return **domain models**, never DTOs. Mapping lives in
+`data/mapper/` (`user_api_mapper.dart` — DTO → domain, `user_db_mapper.dart` — drift row ↔ domain).
+A repository needing another feature's data goes through that feature's `I*Repository`, not its DAO
+(`AuthRepository` → `IUserRepository`).
 
 Errors follow one hierarchy: `AppException` (`core/model/exceptions/`) → `ApiException`,
 `NetworkException`, `UnauthorizedException`, `RequestCancelledException`, plus feature exceptions
@@ -226,15 +264,20 @@ Future<T> _call<T>(UserErrorType type, Future<T> Function() body) => apiCall(
 logs anything else (e.g. a mapper `TypeError`) before turning it into `fallback`. `requireData()`
 treats a missing `data` as such an error. Don't write `on DioException` in repositories.
 
-Blocs catch the typed exception and put it into the error state; the UI localizes it via the
-`*_exception_localize_x.dart` extensions and shows it through `context.showMessage(...)`
-(see `UserListener`). Never surface a raw `DioException` or `toString()` to the user.
+Blocs catch the typed exception and put it into the error state; the UI localizes it and shows it
+through `context.showMessage(...)` (see `UserListener`). Core knows nothing about feature
+exceptions: `AppExceptionLocalizedX.localized` covers the shared ones, and each feature has
+`presentation/l10n/<name>_exception_localize_x.dart` — an extension on `AppException` that handles
+its own `<Name>Exception` and falls back to `localized` (`error.localizedUser(context)`).
+Never surface a raw `DioException` or `toString()` to the user.
 
 ### Database
 
-- **Drift** — `AppDatabase` in `core/database/drift/`, tables and `@DriftAccessor` DAOs under
-  `feature/<name>/database/`. Every DAO implements an `I*Dao` interface. Schema change → bump
-  `schemaVersion`, extend `MigrationStrategy.onUpgrade`, rerun `build_runner`.
+- **Drift** — `AppDatabase` in `app/database/` (it lists every feature's tables and DAOs), the
+  connection in `core/database/drift/`, tables and `@DriftAccessor` DAOs under
+  `feature/<name>/data/database/`. Every DAO implements an `I*Dao` interface
+  (`i_<name>_dao.dart`). Schema change → bump `schemaVersion`, extend
+  `MigrationStrategy.onUpgrade`, rerun `build_runner`.
 - **SharedPreferences** — typed DAOs only (`TypedPreferencesDao`, see `SettingsDao`), never raw
   `getString`/`setInt` at call sites. Keys are namespaced with `Config.prefsNamespace`.
 
@@ -243,7 +286,9 @@ Blocs catch the typed exception and put it into the error state; the UI localize
 `packages/client_api` is a separate package: Retrofit `ClientApi` + freezed/json DTOs. Endpoints and
 DTOs are added there, then `build_runner` is run **inside that package**. `core/api/ApiClient` only
 configures Dio (timeouts from `Config.connectionTimeout`, headers, `TalkerDioLogger`) and creates the
-`Dio` instance once; `AuthInterceptor` handles the token and logout (never log the token).
+`Dio` instance once; `AuthInterceptor` handles the token and logout (never log the token). It
+depends on `ITokenStorage` (`core/api/`); the secure-storage implementation is `TokenStorage` in
+`core/database/secure_storage/`.
 
 `config/*.json` ship with `example.com` placeholders — each derived project replaces them. Values are
 read only through `Config` (`String.fromEnvironment`), never inline in code.
@@ -260,11 +305,13 @@ in `AppRoutes.root`), uncomment the redirect in `AppListeners`, implement sign-i
 
 ### Push notifications — opt-in
 
-`lib/src/feature/notification/` and the Firebase dependencies stay in the project, but **nothing is
-initialized** and there are no `firebase_options.dart` / `google-services.json` /
-`GoogleService-Info.plist`. To enable: run `flutterfire configure`, uncomment the
-`Firebase.initializeApp()` + `NotificationService.setup()` block in `MainRunner.run()`, and switch to
-the `DefaultFirebaseOptions` variant in `notification_service.dart` (both `TODO(template)`).
+`lib/src/feature/notification/` (repository + `NotificationReceiver`),
+`lib/src/core/notification/notification_service.dart` and the Firebase dependencies stay in the
+project, but **nothing is initialized** and there are no `firebase_options.dart` /
+`google-services.json` / `GoogleService-Info.plist`. To enable: run `flutterfire configure`,
+uncomment the `Firebase.initializeApp()` + `NotificationService.setup()` block in
+`MainRunner.run()`, and switch to the `DefaultFirebaseOptions` variant in `notification_service.dart`
+(both `TODO(template)`).
 
 Keep this feature dormant in the template — do not wire it into bootstrap here.
 
@@ -295,10 +342,12 @@ A new locale needs `app_<locale>.arb` plus an entry in `CFBundleLocalizations` i
 `build.yaml` restricts builders to globs — **a file outside them is silently skipped by codegen**,
 which is the most common "why isn't my `.freezed.dart` generated" trap:
 
-- `freezed` → `feature/**/model/**`, `core/model/models/**`, `core/bloc/**`, `feature/**/bloc/**`,
-  `feature/**/cubit/**`
-- `json_serializable` → `feature/**/model/**`, `core/model/models/**`
-- `drift_dev` → `feature/**/database/**`, `core/database/drift/**`
+- `freezed` → `feature/**/domain/**`, `feature/**/presentation/bloc/**`,
+  `feature/**/presentation/cubit/**`, `core/model/**`, `core/bloc/**`
+- `json_serializable` → `feature/**/domain/**`, `core/model/**`
+- `drift_dev` → `feature/**/data/database/**`, `app/database/**`
+
+`auto_route` isn't restricted: `app_router.gr.dart` is generated next to `app/router/app_router.dart`.
 
 Generated, never hand-edited: `*.g.dart`, `*.freezed.dart`, `*.gr.dart`,
 `lib/src/core/constant/gen/`, `lib/src/core/constant/l10n/arb/app_localizations*.dart`.
@@ -309,7 +358,11 @@ Generated, never hand-edited: `*.g.dart`, `*.freezed.dart`, `*.gr.dart`,
 description, `Config.appName` / `Config.prefsNamespace`, the ARB `appName`, Android
 namespace/applicationId/`MainActivity` package **and its directory**, iOS bundle ids and display
 names, and the deep-link scheme/domain. It reads current values from the project rather than
-hardcoding them, so it stays correct after the first rename.
+hardcoding them, so it stays correct after the first rename. `make rename` then regenerates code
+(including `packages/client_api`) and re-sorts imports with `dart fix --code=directives_ordering`:
+`package:<new_name>/` sorts differently from the old name, and without it a renamed project fails
+`analyze`. To verify a change to the tooling, rename a copy of the working tree and run `make check`
+and a debug build there.
 
 Anything newly hardcoding the app name, bundle id, scheme or domain must also be handled there.
 
@@ -321,13 +374,15 @@ in sync: a change to the template-only framing here belongs in that checklist to
 
 - **Comments and doc comments are in Russian**, matching the codebase. Public APIs get
   `/// {@template name}` … `/// {@macro name}` blocks, as in the existing widgets and scopes.
-- Interfaces are prefixed `I` (`IAuthRepository`, `IUserDao`); implementations are `final class`.
+- Interfaces are prefixed `I` (`IAuthRepository`, `IUserDao`) and live in their own file named after
+  the class (`i_auth_repository.dart`); implementations are `final class`.
 - Widgets are `App*` in `core/widget/`; screens are `*Screen`, tab shells `*Shell`,
   bottom sheets `*Sheet`, route wrappers `*Page` (matters — `replaceInRouteName` derives route names
   from these suffixes).
 - Scope accessors are named `<thing>Of` and return `ScopeData<T>`.
 - One public class per file, `snake_case` filenames; barrel files (`widget.dart`, `utils.dart`,
-  `extension.dart`, `model.dart`) re-export a directory — add new files to the matching barrel.
+  `extension.dart`, `model.dart`, `database.dart`, `router.dart`) re-export a directory — add new
+  files to the matching barrel. Folders are singular (`repository/`, `mapper/`, `model/`).
 - Logging goes exclusively through `mainTalker` from `core/utils/logger.dart`. No `print`, no
   `debugPrint`, no second logger package.
 - Async: `unawaited(...)` for deliberately un-awaited futures; never swallow an error silently —
@@ -355,6 +410,9 @@ that no tool checks.
   json_serializable over the `analyzer` version.
 - **Formatting:** `dart format` with `trailing_commas: preserve`; `make format-check` fails on
   unformatted files.
+- **Layers:** `test/architecture_test.dart` (in `make test`) parses the import graph of `lib/src`
+  and enforces the rules under "Layer layout". It sees only direct imports. A new allowed folder or
+  node goes into its constants together with this file.
 
 Generated files are excluded from analysis — which is exactly why stale generated code must be caught
 by building (CI does it from a clean checkout), not by `analyze`.

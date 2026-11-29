@@ -1,19 +1,9 @@
 import 'package:flutter_starter/src/core/utils/device_app_info_service.dart';
 import 'package:flutter_starter/src/core/utils/logger.dart';
-import 'package:flutter_starter/src/feature/settings/database/settings_dao.dart';
-import 'package:flutter_starter/src/feature/settings/enum/theme_type.dart';
-import 'package:flutter_starter/src/feature/settings/model/settings_data.dart';
-
-abstract interface class ISettingsRepository {
-  /// Настройки, сохранённые на устройстве (читаются синхронно)
-  SettingsData get defaultData;
-
-  /// [defaultData] вместе с информацией о приложении и устройстве.
-  /// Не бросает: если информацию получить не удалось, она остаётся `null`.
-  Future<SettingsData> getData();
-
-  Future<void> setTheme(AppThemeType value);
-}
+import 'package:flutter_starter/src/feature/settings/data/database/i_settings_dao.dart';
+import 'package:flutter_starter/src/feature/settings/domain/model/app_theme_type.dart';
+import 'package:flutter_starter/src/feature/settings/domain/model/settings_data.dart';
+import 'package:flutter_starter/src/feature/settings/domain/repository/i_settings_repository.dart';
 
 final class SettingsRepository implements ISettingsRepository {
   SettingsRepository({
