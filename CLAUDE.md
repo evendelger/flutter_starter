@@ -46,10 +46,21 @@ still use `package:flutter` types): don't fix these imports piecemeal and don't 
 
 ## Architecture
 
-**Bootstrap.** `lib/main.dart` → `MainRunner.run()` (`app/bootstrap/main_runner.dart`): error
-handlers → `AppLogger`, `TalkerBlocObserver`, `DependenciesStorage.create()`, `RepositoryStorage`,
-initial user from the DB, `runApp(AppRoot)`. A failure closes what was created and shows
-`AppError` with retry. New global initialization goes into this sequence, not into `initState`.
+**Bootstrap** (`app/bootstrap/`). `lib/main.dart` → `MainRunner.run()` does group 0 and calls
+`runApp(BootstrapApp)` at once: the first Flutter frame is `InitializationScreen` (a copy of the
+native splash, which is never held with `preserve`), while `Bootstrap` runs group 1. A failure closes
+what was opened and shows `InitializationErrorScreen` with retry; success swaps in `AppRoot`, and
+after its first frame `DeferredInitializer` runs group 2. Every step goes through
+`InitializationRunner.step` (timeout, timing in `mainTalker`, `InitializationException` with the step
+name). Initialization never lives in `initState`; pick the group by this rule — **group 1 only if the
+first screen can't be drawn without it**:
+
+| Group | Where | Blocks | Errors |
+|---|---|---|---|
+| 0 — before the first frame, ~0 ms | `MainRunner.run()` | yes | crash |
+| 1 — needed by the first screen (prefs, token, DB, initial user) | `initializeApp` (`app_initializer.dart`); independent steps via `Future.wait`, no network | `InitializationScreen` | retry screen |
+| 2 — needed later (push, analytics, remote config, SDKs, cache cleanup) | `DeferredInitializer.defaultSteps` | no | log only |
+| 3 — on first use (maps, camera, payments) | `late final` in `DependenciesStorage` / `RepositoryStorage`, async — `AsyncLazy` | no | caller |
 
 ### Layer layout
 
@@ -178,7 +189,8 @@ are `null`. Never introduce a placeholder `User` to dodge a null check.
 ### Push notifications — opt-in
 
 `feature/notification/`, `core/notification/` and the Firebase dependencies stay, but nothing is
-initialized and there are no Firebase config files. Keep it dormant — don't wire it into bootstrap.
+initialized and there are no Firebase config files. Keep it dormant — the commented step in
+`DeferredInitializer.defaultSteps` stays commented.
 
 ### Theme, assets, localization
 

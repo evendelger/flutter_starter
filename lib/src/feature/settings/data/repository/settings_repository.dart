@@ -1,4 +1,4 @@
-import 'package:flutter_starter/src/core/utils/device_app_info_service.dart';
+import 'package:flutter_starter/src/core/utils/i_device_app_info_service.dart';
 import 'package:flutter_starter/src/core/utils/logger.dart';
 import 'package:flutter_starter/src/feature/settings/data/database/i_settings_dao.dart';
 import 'package:flutter_starter/src/feature/settings/domain/model/app_theme_type.dart';
@@ -8,6 +8,7 @@ import 'package:flutter_starter/src/feature/settings/domain/repository/i_setting
 final class SettingsRepository implements ISettingsRepository {
   SettingsRepository({
     required this._settingsDao,
+    required this._deviceAppInfo,
   });
 
   // TODO(template): тема по умолчанию светлая, потому что тёмной палитры
@@ -17,6 +18,8 @@ final class SettingsRepository implements ISettingsRepository {
 
   final ISettingsDao _settingsDao;
 
+  final IDeviceAppInfoService _deviceAppInfo;
+
   @override
   Future<void> setTheme(AppThemeType value) =>
       _settingsDao.themeMode.setValue(value.name);
@@ -24,7 +27,7 @@ final class SettingsRepository implements ISettingsRepository {
   @override
   Future<SettingsData> getData() async {
     try {
-      final appInfo = await DeviceAppInfoService.fetchAppDeviceInfo();
+      final appInfo = await _deviceAppInfo.info;
       return defaultData.copyWith(appInfo: appInfo);
     } on Object catch (error, stackTrace) {
       mainTalker.handle(error, stackTrace, 'Не удалось получить AppDeviceInfo');

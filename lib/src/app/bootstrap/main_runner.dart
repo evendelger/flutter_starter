@@ -3,19 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_native_splash/flutter_native_splash.dart';
-import 'package:flutter_starter/src/app/bootstrap/app_error.dart';
-import 'package:flutter_starter/src/app/di/di.dart';
-import 'package:flutter_starter/src/app/widget/app_root.dart';
+import 'package:flutter_starter/src/app/bootstrap/bootstrap.dart';
+import 'package:flutter_starter/src/app/bootstrap/bootstrap_app.dart';
 import 'package:flutter_starter/src/core/extension/extension.dart';
 import 'package:flutter_starter/src/core/utils/utils.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:talker_bloc_logger/talker_bloc_logger_observer.dart';
 import 'package:talker_bloc_logger/talker_bloc_logger_settings.dart';
 
 /// {@template main_runner}
-/// Точка входа приложения: инициализация биндингов, логирования,
-/// зависимостей и репозиториев.
+/// Точка входа приложения.
+///
+/// Группа 0 инициализации — синхронная настройка до первого кадра:
+/// биндинги, ориентация, обработчики ошибок, логирование. Затем сразу
+/// `runApp`: первый кадр — экран инициализации, а [Bootstrap] в это время
+/// выполняет группу 1. Нативный splash не удерживается: Flutter снимает
+/// его на первом кадре.
 /// {@endtemplate}
 mixin MainRunner {
   static void _amendFlutterError() {
@@ -30,22 +32,12 @@ mixin MainRunner {
   /// {@macro main_runner}
   static Future<void> run() async => _runZoned(
     () async {
-      final wb = WidgetsFlutterBinding.ensureInitialized();
-      FlutterNativeSplash.preserve(widgetsBinding: wb);
+      final stopwatch = Stopwatch()..start();
+      final binding = WidgetsFlutterBinding.ensureInitialized();
 
       await SystemChrome.setPreferredOrientations([
         DeviceOrientation.portraitUp,
       ]);
-
-      // TODO(template): Push-уведомления.
-      // Раскомментировать после того, как в проект будут добавлены
-      // firebase_options.dart (flutterfire configure), google-services.json
-      // и GoogleService-Info.plist:
-      //
-      // await Firebase.initializeApp(
-      //   options: DefaultFirebaseOptions.currentPlatform,
-      // );
-      // await NotificationService.setup();
 
       _amendFlutterError();
 
@@ -60,55 +52,20 @@ mixin MainRunner {
         ),
       );
 
-      await _bootstrap();
-    },
-  );
+      final bootstrap = Bootstrap();
+      unawaited(bootstrap.run());
+      runApp(BootstrapApp(bootstrap: bootstrap));
 
-  /// Создание зависимостей и запуск [AppRoot].
-  ///
-  /// При ошибке показывается [AppError], повтор вызывает этот метод заново —
-  /// без перезапуска приложения. Частично созданные зависимости закрываются,
-  /// чтобы при повторе не открыть вторую копию базы данных.
-  static Future<void> _bootstrap() async {
-    DependenciesStorage? dependencies;
-
-    try {
-      final sharedPreferences = await SharedPreferences.getInstance();
-
-      dependencies = await DependenciesStorage.create(
-        sharedPreferences: sharedPreferences,
-      );
-
-      final repositories = RepositoryStorage(
-        appDatabase: dependencies.database,
-        sharedPreferences: sharedPreferences,
-        client: dependencies.client,
-        tokenStorage: dependencies.tokenStorage,
-      );
-
-      final initialUser = await dependencies.database.userDao.getUser();
-
-      runApp(
-        AppRoot(
-          dependencies: dependencies,
-          repositories: repositories,
-          initialUser: initialUser,
+      // Время до первого кадра без запуска движка; полный cold start —
+      // `flutter run --profile --trace-startup`
+      unawaited(
+        binding.waitUntilFirstFrameRasterized.then(
+          (_) => mainTalker.info(
+            'init: первый кадр через ${stopwatch.elapsedMilliseconds} мс '
+            'от main()',
+          ),
         ),
       );
-    } on Object catch (error, stackTrace) {
-      mainTalker.handle(error, stackTrace, 'Не удалось запустить приложение');
-      await _closeSafely(dependencies);
-      runApp(AppError(onRetry: () => unawaited(_bootstrap())));
-    } finally {
-      FlutterNativeSplash.remove();
-    }
-  }
-
-  static Future<void> _closeSafely(IDependenciesStorage? dependencies) async {
-    try {
-      await dependencies?.close();
-    } on Object catch (error, stackTrace) {
-      mainTalker.handle(error, stackTrace, 'Не удалось закрыть зависимости');
-    }
-  }
+    },
+  );
 }

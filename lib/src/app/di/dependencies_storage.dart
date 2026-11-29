@@ -1,13 +1,11 @@
 import 'package:client_api/client_api.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_starter/src/app/database/app_database.dart';
 import 'package:flutter_starter/src/core/api/api_client.dart';
 import 'package:flutter_starter/src/core/api/auth_interceptor.dart';
 import 'package:flutter_starter/src/core/api/i_token_storage.dart';
 import 'package:flutter_starter/src/core/constant/config.dart';
-import 'package:flutter_starter/src/core/database/database.dart';
-import 'package:flutter_starter/src/core/utils/logger.dart';
+import 'package:flutter_starter/src/core/utils/utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 abstract class IDependenciesStorage {
@@ -16,55 +14,33 @@ abstract class IDependenciesStorage {
   SharedPreferences get sharedPreferences;
   ITokenStorage get tokenStorage;
   ClientApi get client;
-  FlutterSecureStorage get secureStorage;
+  IDeviceAppInfoService get deviceAppInfo;
 
   Future<void> close();
 }
 
+/// {@template dependencies_storage}
+/// Низкоуровневые клиенты приложения.
+///
+/// Асинхронная часть (prefs, secure storage, открытие БД) выполняется
+/// в `Bootstrap` до создания хранилища, поэтому конструктор синхронный и
+/// получает уже готовые ресурсы. Остальное создаётся здесь: дешёвое — сразу,
+/// не нужное для первого экрана — лениво (`late final`, а для асинхронного
+/// создания — [AsyncLazy]).
+/// {@endtemplate}
 final class DependenciesStorage implements IDependenciesStorage {
-  DependenciesStorage._({
-    required this.dio,
-    required this.database,
+  /// {@macro dependencies_storage}
+  DependenciesStorage({
     required this.sharedPreferences,
     required this.tokenStorage,
-    required this.client,
-    required this.secureStorage,
-  });
-
-  static Future<DependenciesStorage> create({
-    required SharedPreferences sharedPreferences,
-  }) async {
-    const secureStorage = FlutterSecureStorage();
-    final tokenStorage = TokenStorage(secureStorage: secureStorage);
-    await tokenStorage.init();
-
-    final apiClient = ApiClient(
-      talker: mainTalker,
-      baseUrl: Config.apiBaseUrl,
-    );
-    final dio = apiClient.dio;
-    final database = AppDatabase(name: Config.dbName);
-
+    required this.database,
+  }) : dio = ApiClient(talker: mainTalker, baseUrl: Config.apiBaseUrl).dio {
     dio.interceptors.add(
       AuthInterceptor(
         dio,
         onLogout: database.userDao.removeAll,
         tokenStorage: tokenStorage,
       ),
-    );
-
-    final client = ClientApi(
-      dio,
-      baseUrl: Config.apiBaseUrl,
-    );
-
-    return DependenciesStorage._(
-      dio: dio,
-      database: database,
-      sharedPreferences: sharedPreferences,
-      tokenStorage: tokenStorage,
-      client: client,
-      secureStorage: secureStorage,
     );
   }
 
@@ -81,10 +57,10 @@ final class DependenciesStorage implements IDependenciesStorage {
   final ITokenStorage tokenStorage;
 
   @override
-  final ClientApi client;
+  late final ClientApi client = ClientApi(dio, baseUrl: Config.apiBaseUrl);
 
   @override
-  final FlutterSecureStorage secureStorage;
+  late final IDeviceAppInfoService deviceAppInfo = DeviceAppInfoService();
 
   @override
   Future<void> close() async {

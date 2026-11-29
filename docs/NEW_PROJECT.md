@@ -91,8 +91,8 @@ Code будет сопротивляться ровно той работе, р�
 
 1. `flutterfire configure` — появятся `lib/firebase_options.dart`,
    `google-services.json` и `GoogleService-Info.plist`
-2. Раскомментировать блок `Firebase.initializeApp()` +
-   `NotificationService.setup()` в `MainRunner.run()`
+2. Раскомментировать шаг `push` (`Firebase.initializeApp()` +
+   `NotificationService.setup()`) в `DeferredInitializer.defaultSteps`
 3. В `notification_service.dart` заменить `Firebase.initializeApp()` на
    вариант с `DefaultFirebaseOptions`
 

@@ -4,6 +4,7 @@ abstract final class AppAnimations {
   static const Duration appButtonTransition = Duration(milliseconds: 200);
   static const Duration navBarTransition = Duration(milliseconds: 500);
   static const Duration switchTileTransition = Duration(milliseconds: 250);
+  static const Duration initializationIndicator = Duration(milliseconds: 300);
 
   static const Curve appButtonInCurve = Curves.easeInCubic;
   static const Curve appButtonOutCurve = Curves.easeOutCubic;

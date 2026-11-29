@@ -1,7 +1,7 @@
 /// {@template notifications_repository}
 /// Регистрация push-токена устройства на сервере.
 ///
-/// Модуль уведомлений в шаблоне не подключён (см. `MainRunner.run()`),
+/// Модуль уведомлений в шаблоне не подключён (см. `DeferredInitializer`),
 /// поэтому методы — заглушки.
 /// {@endtemplate}
 abstract interface class INotificationsRepository {

@@ -2,61 +2,70 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_starter/src/core/model/models/app_device_info.dart';
+import 'package:flutter_starter/src/core/utils/async_lazy.dart';
+import 'package:flutter_starter/src/core/utils/i_device_app_info_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
-// Сервис для получения информации о приложении
-class DeviceAppInfoService {
-  static final _deviceInfo = DeviceInfoPlugin();
-  static PackageInfo? _packageInfo;
+/// {@template device_app_info_service}
+/// [IDeviceAppInfoService] поверх `device_info_plus` и `package_info_plus`
+/// {@endtemplate}
+final class DeviceAppInfoService implements IDeviceAppInfoService {
+  /// {@macro device_app_info_service}
+  DeviceAppInfoService({DeviceInfoPlugin? deviceInfo})
+    : _deviceInfo = deviceInfo ?? DeviceInfoPlugin();
 
-  // Основной метод получения всей информации
-  static Future<AppDeviceInfo> fetchAppDeviceInfo() async {
+  final DeviceInfoPlugin _deviceInfo;
+
+  late final AsyncLazy<AppDeviceInfo> _info = AsyncLazy(_fetch);
+
+  @override
+  Future<AppDeviceInfo> get info => _info.value;
+
+  Future<AppDeviceInfo> _fetch() async {
     try {
-      // Получаем информацию о пакете
-      _packageInfo ??= await PackageInfo.fromPlatform();
+      final packageInfo = await PackageInfo.fromPlatform();
 
-      // Определяем платформу и получаем специфичные данные
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        final androidInfo = await _deviceInfo.androidInfo;
-        return _createAndroidInfo(androidInfo);
-      } else if (defaultTargetPlatform == TargetPlatform.iOS) {
-        final iosInfo = await _deviceInfo.iosInfo;
-        return _createIosInfo(iosInfo);
-      }
-      throw UnsupportedError('Unsupported platform');
+      return switch (defaultTargetPlatform) {
+        TargetPlatform.android => _fromAndroid(
+          await _deviceInfo.androidInfo,
+          packageInfo,
+        ),
+        TargetPlatform.iOS => _fromIos(await _deviceInfo.iosInfo, packageInfo),
+        final platform => throw UnsupportedError(
+          'Платформа $platform не поддерживается',
+        ),
+      };
     } on PlatformException catch (e) {
       throw Exception('Failed to get device info: ${e.message}');
     }
   }
 
-  // Создание объекта для Android
-  static AppDeviceInfo _createAndroidInfo(AndroidDeviceInfo info) {
-    return AppDeviceInfo(
-      platform: 'Android',
-      deviceModel: info.model,
-      osVersion: info.version.release,
-      manufacturer: info.manufacturer,
-      isPhysicalDevice: info.isPhysicalDevice,
-      deviceId: info.id,
-      appName: _packageInfo!.appName,
-      packageName: _packageInfo!.packageName,
-      appVersion: _packageInfo!.version,
-      buildNumber: _packageInfo!.buildNumber,
-    );
-  }
+  static AppDeviceInfo _fromAndroid(
+    AndroidDeviceInfo info,
+    PackageInfo package,
+  ) => AppDeviceInfo(
+    platform: 'Android',
+    deviceModel: info.model,
+    osVersion: info.version.release,
+    manufacturer: info.manufacturer,
+    isPhysicalDevice: info.isPhysicalDevice,
+    deviceId: info.id,
+    appName: package.appName,
+    packageName: package.packageName,
+    appVersion: package.version,
+    buildNumber: package.buildNumber,
+  );
 
-  // Создание объекта для iOS
-  static AppDeviceInfo _createIosInfo(IosDeviceInfo info) {
-    return AppDeviceInfo(
-      platform: 'iOS',
-      deviceModel: info.modelName,
-      osVersion: info.systemVersion,
-      isPhysicalDevice: info.isPhysicalDevice,
-      deviceId: info.identifierForVendor,
-      appName: _packageInfo!.appName,
-      packageName: _packageInfo!.packageName,
-      appVersion: _packageInfo!.version,
-      buildNumber: _packageInfo!.buildNumber,
-    );
-  }
+  static AppDeviceInfo _fromIos(IosDeviceInfo info, PackageInfo package) =>
+      AppDeviceInfo(
+        platform: 'iOS',
+        deviceModel: info.modelName,
+        osVersion: info.systemVersion,
+        isPhysicalDevice: info.isPhysicalDevice,
+        deviceId: info.identifierForVendor,
+        appName: package.appName,
+        packageName: package.packageName,
+        appVersion: package.version,
+        buildNumber: package.buildNumber,
+      );
 }

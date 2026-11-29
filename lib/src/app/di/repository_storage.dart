@@ -1,6 +1,7 @@
 import 'package:client_api/client_api.dart';
 import 'package:flutter_starter/src/app/database/app_database.dart';
 import 'package:flutter_starter/src/core/api/i_token_storage.dart';
+import 'package:flutter_starter/src/core/utils/i_device_app_info_service.dart';
 import 'package:flutter_starter/src/feature/auth/data/repository/auth_repository.dart';
 import 'package:flutter_starter/src/feature/auth/domain/repository/i_auth_repository.dart';
 import 'package:flutter_starter/src/feature/notification/data/repository/notifications_repository.dart';
@@ -25,6 +26,7 @@ final class RepositoryStorage implements IRepositoryStorage {
     required this._sharedPreferences,
     required this._client,
     required this._tokenStorage,
+    required this._deviceAppInfo,
   });
 
   final AppDatabase _appDatabase;
@@ -35,9 +37,12 @@ final class RepositoryStorage implements IRepositoryStorage {
 
   final ClientApi _client;
 
+  final IDeviceAppInfoService _deviceAppInfo;
+
   @override
   late final ISettingsRepository settings = SettingsRepository(
     settingsDao: SettingsDao(sharedPreferences: _sharedPreferences),
+    deviceAppInfo: _deviceAppInfo,
   );
 
   @override

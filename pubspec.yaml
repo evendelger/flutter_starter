@@ -20,7 +20,7 @@ dependencies:
   dropdown_button2: ^3.1.0
   # Push-уведомления (firebase_*, flutter_local_notifications): код есть в
   # feature/notification, но не инициализируется.
-  # Как включить — см. TODO в MainRunner.run()
+  # Как включить — см. TODO в DeferredInitializer.defaultSteps
   firebase_core: ^4.10.0
   firebase_messaging: ^16.3.0
   flutter:
@@ -29,7 +29,6 @@ dependencies:
   flutter_local_notifications: ^22.0.0
   flutter_localizations:
     sdk: flutter
-  flutter_native_splash: ^2.4.8
   flutter_secure_storage: ^10.3.1
   flutter_svg: ^2.3.0
   freezed_annotation: ^3.1.0
@@ -58,6 +57,9 @@ dev_dependencies:
   build_runner: ^2.16.1
   drift_dev: ^2.35.3
   flutter_gen_runner: ^5.15.0
+  # Только генерация нативного splash (`make splash`): в рантайме splash
+  # не удерживается, его снимает первый кадр Flutter
+  flutter_native_splash: ^2.4.8
   flutter_test:
     sdk: flutter
   freezed: ^4.0.1
