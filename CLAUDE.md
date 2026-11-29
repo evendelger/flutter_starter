@@ -34,6 +34,11 @@ make build-android / build-ios / shorebird-android / shorebird-ios
 **Done means:** `make check` green; for platform config or asset changes also an actual build
 (`flutter build apk --debug --flavor development --dart-define-from-file=config/development.json`).
 
+**iOS: Swift Package Manager, no CocoaPods.** Plugins come through the generated
+`FlutterGeneratedPluginSwiftPackage` (`enable-swift-package-manager` in `pubspec.yaml`); there is no
+`Podfile`. Commit both `swiftpm/Package.resolved` files. If a build recreates `ios/Podfile`, a plugin
+lacks SPM support — treat it as a decision (replace the plugin or accept CocoaPods back), not noise.
+
 **CI & branches.** The template is developed directly on `main`; local `make check` is the gate, CI
 (`.github/workflows/ci.yml`: check on clean codegen + debug Android, iOS on `main`) is the safety net.
 Delivery workflows ship dormant behind the `DELIVERY_ENABLED` variable — don't enable it here.

@@ -139,9 +139,8 @@ setup-android: generate-keystore generate-key-properties
 .PHONY: clean
 clean:
 	flutter clean
-	rm -rf ios/Pods ios/Podfile.lock pubspec.lock
+	rm -rf pubspec.lock
 	flutter pub get
-	cd ios && pod install --repo-update && cd ..
 
 # Сначала client_api: его DTO не хранятся в git, а приложение от них зависит (как в CI)
 .PHONY: runner

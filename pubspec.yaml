@@ -76,6 +76,11 @@ flutter:
   uses-material-design: true
   generate: true
 
+  # Плагины iOS подключаются через Swift Package Manager, CocoaPods в проекте нет.
+  # Флаг явный, чтобы глобальный `flutter config` разработчика его не переопределил.
+  config:
+    enable-swift-package-manager: true
+
   assets:
     - assets/images/
     - assets/icons/
